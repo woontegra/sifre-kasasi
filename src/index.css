@@ -172,8 +172,8 @@ button.block {
 
 .splash-logo-stage {
   position: relative;
-  width: 168px;
-  height: 168px;
+  width: 240px;
+  height: 240px;
   margin-bottom: 2rem;
   display: flex;
   align-items: center;
@@ -205,26 +205,26 @@ button.block {
 }
 
 .splash-ring-orbit--a {
-  width: 148px;
-  height: 148px;
-  margin-left: -74px;
-  margin-top: -74px;
+  width: 200px;
+  height: 200px;
+  margin-left: -100px;
+  margin-top: -100px;
   animation: splash-spin-cw 2.8s linear infinite;
 }
 
 .splash-ring-orbit--b {
-  width: 172px;
-  height: 172px;
-  margin-left: -86px;
-  margin-top: -86px;
+  width: 228px;
+  height: 228px;
+  margin-left: -114px;
+  margin-top: -114px;
   animation: splash-spin-ccw 4.2s linear infinite;
 }
 
 .splash-ring-orbit--c {
-  width: 198px;
-  height: 198px;
-  margin-left: -99px;
-  margin-top: -99px;
+  width: 256px;
+  height: 256px;
+  margin-left: -128px;
+  margin-top: -128px;
   animation: splash-spin-cw 6s linear infinite;
 }
 
@@ -264,13 +264,16 @@ button.block {
   }
 }
 
-.splash-mark {
+.splash-logo-img {
   position: relative;
   z-index: 2;
-  width: 112px;
-  height: auto;
   display: block;
-  filter: drop-shadow(0 0 14px rgba(56, 189, 248, 0.35));
+  max-width: min(260px, 92vw);
+  max-height: 72px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.28));
 }
 
 .splash-title {
@@ -345,29 +348,6 @@ button.block {
     opacity: 1;
     transform: translateY(-2px);
   }
-}
-
-/* --- Woontegra yatay logo --- */
-.woontegra-mark {
-  display: inline-block;
-  font-size: 1.45rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  user-select: none;
-  font-family: "Segoe UI", system-ui, sans-serif;
-}
-
-.woontegra-mark--lg {
-  font-size: 2.05rem;
-}
-
-.woontegra-mark-w {
-  color: #22c55e;
-}
-
-.woontegra-mark-rest {
-  color: #3b82f6;
 }
 
 /* --- Giriş / kurulum (orta panel) --- */
@@ -478,12 +458,45 @@ button.block {
   min-width: 0;
 }
 
+.desktop-header-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.desktop-wordmark {
+  display: block;
+  height: 34px;
+  width: auto;
+  max-width: min(280px, 100%);
+  object-fit: contain;
+  flex-shrink: 0;
+  user-select: none;
+  pointer-events: none;
+}
+
+.desktop-wordmark-fallback {
+  display: block;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: #e8eaef;
+  user-select: none;
+}
+
+[data-theme="light"] .desktop-wordmark-fallback {
+  color: #1a1d21;
+}
+
 .desktop-header-titles {
   min-width: 0;
 }
 
 .desktop-title {
-  margin: 0.15rem 0 0.1rem;
+  margin: 0 0 0.1rem;
   font-size: 1.35rem;
   font-weight: 700;
   color: #f8fafc;
@@ -508,6 +521,56 @@ button.block {
   align-items: center;
   justify-content: flex-end;
   gap: 0.45rem;
+}
+
+.desktop-export-wrap {
+  position: relative;
+}
+
+.desktop-export-caret {
+  font-size: 0.72em;
+  opacity: 0.85;
+}
+
+.desktop-export-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 10040;
+  min-width: 15.5rem;
+  padding: 0.3rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.desktop-export-menu-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-export-menu-item:hover {
+  background: rgba(96, 165, 250, 0.12);
+}
+
+[data-theme="light"] .desktop-export-menu-item:hover {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.desktop-export-menu-hint {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .btn-primary {
@@ -708,6 +771,52 @@ button.block {
 .desktop-cat-item.is-active {
   background: #2563eb;
   color: #fff;
+}
+
+.desktop-cat-context-menu {
+  position: fixed;
+  z-index: 10050;
+  min-width: 9rem;
+  padding: 0.25rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.desktop-cat-context-menu-item {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-cat-context-menu-item:hover {
+  background: rgba(96, 165, 250, 0.12);
+}
+
+[data-theme="light"] .desktop-cat-context-menu-item:hover {
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.desktop-cat-context-menu-item--danger {
+  color: var(--danger);
+}
+
+.desktop-cat-context-menu-item--danger:hover {
+  background: rgba(248, 113, 113, 0.12);
+}
+
+[data-theme="light"] .desktop-cat-context-menu-item--danger:hover {
+  background: rgba(185, 28, 28, 0.08);
 }
 
 .desktop-work {

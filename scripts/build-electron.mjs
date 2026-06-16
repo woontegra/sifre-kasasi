@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, "..");
 
-const external = ["electron"];
+/** xlsx esbuild ile paketlenince çalışma zamanı hatalarına yol açabiliyor; node_modules’ten yüklenir */
+const external = ["electron", "xlsx"];
 
 async function run() {
   await esbuild.build({

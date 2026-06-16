@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AppSettings, Entry, VaultData } from "./types";
+import type { AppSettings, Category, Entry, VaultData } from "./types";
 import { appendCustomCategory, defaultCategories, emptyVault } from "./categoryDefaults";
-import { WoontegraWordmark } from "./components/WoontegraWordmark";
-import splashMarkUrl from "./assets/woontegra-splash-mark.svg?url";
+import splashIconUrl from "./assets/app-icon.ico?url";
 import "./index.css";
+
+/** Gerçek dosya yoksa boş; sahte PNG üretilmez. Kullanıcı `src/assets/woontegra-wordmark.png` ekleyince bundle’a girer. */
+const wordmarkPngUrls = import.meta.glob("./assets/*.png", {
+  eager: true,
+  query: "?url",
+  import: "default",
+}) as Record<string, string>;
+const woontegraWordmarkUrl = wordmarkPngUrls["./assets/woontegra-wordmark.png"] ?? null;
 
 const MIN_PASSWORD = 8;
 const STARTUP_MIN_MS = 3500;
@@ -48,6 +55,11 @@ export default function App() {
   const [listSearch, setListSearch] = useState("");
   const [catAddOpen, setCatAddOpen] = useState(false);
   const [catAddValue, setCatAddValue] = useState("");
+  /** Sağ tık kategori menüsü (sabit konum) */
+  const [catMenu, setCatMenu] = useState<{ x: number; y: number; category: Category } | null>(null);
+  const catMenuRef = useRef<HTMLDivElement | null>(null);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
   const lastActivity = useRef<number>(Date.now());
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
@@ -108,6 +120,40 @@ export default function App() {
     }, 5000);
     return () => window.clearInterval(id);
   }, [phase, settings.autoLockMinutes]);
+
+  useEffect(() => {
+    if (!catMenu) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      const el = catMenuRef.current;
+      if (el && !el.contains(e.target as Node)) setCatMenu(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCatMenu(null);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [catMenu]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      const el = exportMenuRef.current;
+      if (el && !el.contains(e.target as Node)) setExportMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onDocMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [exportMenuOpen]);
 
   const scheduleSave = useCallback(
     (next: VaultData, mp: string) => {
@@ -256,11 +302,58 @@ export default function App() {
     showToast("Kategori eklendi.");
   };
 
+  const openCategoryContextMenu = (e: { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number }, c: Category) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const label = c.name.trim();
+    if (label === "Tümü") return;
+    const mw = 168;
+    const mh = 44;
+    const x = Math.max(6, Math.min(e.clientX, window.innerWidth - mw - 6));
+    const y = Math.max(6, Math.min(e.clientY, window.innerHeight - mh - 6));
+    setCatMenu({ x, y, category: c });
+    touch();
+  };
+
+  const deleteCategoryFromMenu = () => {
+    if (!catMenu || !vault) return;
+    const cat = catMenu.category;
+    const name = cat.name.trim();
+    if (name === "Tümü") {
+      setCatMenu(null);
+      return;
+    }
+    if (!window.confirm("Bu kategoriyi silmek istiyor musunuz?")) return;
+    setCatMenu(null);
+    const DIGER = "Diğer";
+    const nextCats = vault.categories.filter((x) => x.id !== cat.id);
+    const stillHasDiger = nextCats.some((x) => x.name.trim() === DIGER);
+    updateVault((v) => ({
+      ...v,
+      categories: v.categories.filter((x) => x.id !== cat.id),
+      entries: v.entries.map((entry) => {
+        const t = (entry.category || "").trim();
+        if (t !== name) return entry;
+        const nextCat = stillHasDiger ? DIGER : "";
+        return { ...entry, category: nextCat, updatedAt: new Date().toISOString() };
+      }),
+    }));
+    if (sidebarCat === name) setSidebarCat("__all__");
+    showToast(
+      stillHasDiger
+        ? `“${name}” silindi. İlgili kayıtlar Diğer’e taşındı.`
+        : `“${name}” silindi. İlgili kayıtların kategorisi boşaltıldı.`
+    );
+    touch();
+  };
+
   const lockToLogin = async () => {
     await flushSave();
     setMaster(null);
     setVault(null);
     setSelectedId(null);
+    setCatMenu(null);
+    setExportMenuOpen(false);
     setSidebarCat("__all__");
     setListSearch("");
     setPhase("login");
@@ -335,14 +428,28 @@ export default function App() {
       return;
     }
     setBusy(true);
-    const r = await api().exportExcel({ entries: vault.entries, mode });
-    setBusy(false);
-    if (r.cancelled) return;
-    if (!r.success) {
-      showToast(r.error ?? "Excel dışa aktarılamadı.");
-      return;
+    try {
+      const r = await api().exportExcel({ entries: vault.entries, mode });
+      if (r.cancelled) return;
+      if (!r.success) {
+        showToast(r.error ?? "Excel dışa aktarılamadı.");
+        return;
+      }
+      showToast("Excel dosyası dışa aktarıldı.");
+    } finally {
+      setBusy(false);
     }
-    showToast("Excel dosyası kaydedildi.");
+  };
+
+  const exportExcelSafe = () => {
+    setExportMenuOpen(false);
+    void exportExcel("safe");
+  };
+
+  const exportExcelFull = () => {
+    setExportMenuOpen(false);
+    if (!window.confirm("Tam dışa aktarma şifreleri de içerir. Devam etmek istiyor musunuz?")) return;
+    void exportExcel("full");
   };
 
   const saveSettingsForm = async (next: AppSettings) => {
@@ -376,11 +483,9 @@ export default function App() {
               </div>
             </div>
             <img
-              className="splash-mark"
-              src={splashMarkUrl}
-              alt=""
-              width={112}
-              height={112}
+              className="splash-logo-img"
+              src={splashIconUrl}
+              alt="Woontegra"
               draggable={false}
             />
           </div>
@@ -450,29 +555,91 @@ export default function App() {
         onClick={touch}
       >
         {toast && <div className="desktop-toast">{toast}</div>}
+        {catMenu && (
+          <div
+            ref={catMenuRef}
+            className="desktop-cat-context-menu"
+            style={{ left: catMenu.x, top: catMenu.y }}
+            role="menu"
+            aria-label="Kategori işlemleri"
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              className="desktop-cat-context-menu-item desktop-cat-context-menu-item--danger"
+              onClick={() => deleteCategoryFromMenu()}
+            >
+              Sil
+            </button>
+          </div>
+        )}
         <header className="desktop-header">
           <div className="desktop-header-left">
-            <WoontegraWordmark large />
-            <div className="desktop-header-titles">
-              <h1 className="desktop-title">Şifre Kasası</h1>
-              <p className="desktop-sub">Giriş bilgilerinizi güvenle yönetin</p>
-              <p className="desktop-meta">
-                Otomatik kilit: {settings.autoLockMinutes} dk
-              </p>
+            <div className="desktop-header-brand">
+              {woontegraWordmarkUrl ? (
+                <img
+                  className="desktop-wordmark"
+                  src={woontegraWordmarkUrl}
+                  alt="Woontegra"
+                  draggable={false}
+                />
+              ) : (
+                <span className="desktop-wordmark-fallback">Woontegra</span>
+              )}
+              <div className="desktop-header-titles">
+                <h1 className="desktop-title">Şifre Kasası</h1>
+                <p className="desktop-sub">Giriş bilgilerinizi güvenle yönetin</p>
+                <p className="desktop-meta">Otomatik kilit: {settings.autoLockMinutes} dk</p>
+              </div>
             </div>
           </div>
           <div className="desktop-header-right">
             <button type="button" className="btn-primary" onClick={addEntry} disabled={busy}>
               Yeni Kayıt
             </button>
-            <button
-              type="button"
-              className="btn-toolbar"
-              onClick={() => void exportExcel(settings.defaultExcelMode)}
-              disabled={busy}
-            >
-              Dışa Aktar
-            </button>
+            <div className="desktop-export-wrap" ref={exportMenuRef}>
+              <button
+                type="button"
+                className="btn-toolbar"
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+                disabled={busy}
+                onClick={() => setExportMenuOpen((o) => !o)}
+              >
+                Dışa Aktar
+                <span className="desktop-export-caret" aria-hidden="true">
+                  {" "}
+                  ▾
+                </span>
+              </button>
+              {exportMenuOpen && (
+                <div className="desktop-export-menu" role="menu" aria-label="Excel dışa aktar">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="desktop-export-menu-item"
+                    onClick={exportExcelSafe}
+                  >
+                    Güvenli Excel Dışa Aktar
+                    {settings.defaultExcelMode === "safe" ? (
+                      <span className="desktop-export-menu-hint"> (varsayılan)</span>
+                    ) : null}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="desktop-export-menu-item"
+                    onClick={exportExcelFull}
+                  >
+                    Tam Excel Dışa Aktar
+                    {settings.defaultExcelMode === "full" ? (
+                      <span className="desktop-export-menu-hint"> (varsayılan)</span>
+                    ) : null}
+                  </button>
+                </div>
+              )}
+            </div>
             <button type="button" className="btn-toolbar" onClick={() => void exportBackup()} disabled={busy}>
               Yedekle
             </button>
@@ -565,6 +732,7 @@ export default function App() {
                       sidebarCat === c.name ? "desktop-cat-item is-active" : "desktop-cat-item"
                     }
                     onClick={() => setSidebarCat(c.name)}
+                    onContextMenu={(e) => openCategoryContextMenu(e, c)}
                   >
                     {c.name}
                   </button>

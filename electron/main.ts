@@ -54,20 +54,20 @@ const AUTO_LOCK_OPTIONS = [5, 10, 15, 30, 60] as const;
 const CLIPBOARD_CLEAR_OPTIONS = [15, 30, 60, null] as const;
 
 const SAFE_EXCEL_HEADERS = [
+  "Kategori",
   "Başlık",
   "URL",
-  "Kullanıcı Adı / E-posta",
-  "Kategori",
+  "Kullanıcı Adı",
   "Not",
   "Oluşturulma Tarihi",
   "Güncellenme Tarihi",
 ] as const;
 const FULL_EXCEL_HEADERS = [
+  "Kategori",
   "Başlık",
   "URL",
-  "Kullanıcı Adı / E-posta",
+  "Kullanıcı Adı",
   "Şifre",
-  "Kategori",
   "Not",
   "Oluşturulma Tarihi",
   "Güncellenme Tarihi",
@@ -436,19 +436,34 @@ type EntryRow = {
 
 function rowFromEntry(e: unknown, mode: "safe" | "full"): Record<string, string> {
   const o = (e && typeof e === "object" ? e : {}) as Partial<EntryRow>;
-  const base = {
-    Başlık: String(o.title ?? ""),
-    URL: String(o.url ?? ""),
-    "Kullanıcı Adı / E-posta": String(o.username ?? ""),
-    Kategori: categoryLabel(o.category),
-    Not: String(o.note ?? ""),
-    "Oluşturulma Tarihi": formatExcelDate(String(o.createdAt ?? "")),
-    "Güncellenme Tarihi": formatExcelDate(String(o.updatedAt ?? "")),
-  };
+  const kategori = categoryLabel(o.category);
+  const başlık = String(o.title ?? "");
+  const url = String(o.url ?? "");
+  const kullanıcıAdı = String(o.username ?? "");
+  const not = String(o.note ?? "");
+  const oluşturulma = formatExcelDate(String(o.createdAt ?? ""));
+  const güncellenme = formatExcelDate(String(o.updatedAt ?? ""));
   if (mode === "full") {
-    return { ...base, Şifre: String(o.password ?? "") };
+    return {
+      Kategori: kategori,
+      Başlık: başlık,
+      URL: url,
+      "Kullanıcı Adı": kullanıcıAdı,
+      Şifre: String(o.password ?? ""),
+      Not: not,
+      "Oluşturulma Tarihi": oluşturulma,
+      "Güncellenme Tarihi": güncellenme,
+    };
   }
-  return base;
+  return {
+    Kategori: kategori,
+    Başlık: başlık,
+    URL: url,
+    "Kullanıcı Adı": kullanıcıAdı,
+    Not: not,
+    "Oluşturulma Tarihi": oluşturulma,
+    "Güncellenme Tarihi": güncellenme,
+  };
 }
 
 function excelDefaultPath(mode: "safe" | "full"): string {
@@ -472,20 +487,20 @@ function buildWorkbook(
   sheet["!cols"] =
     mode === "safe"
       ? [
-          { wch: 24 },
-          { wch: 32 },
+          { wch: 18 },
           { wch: 28 },
-          { wch: 14 },
+          { wch: 32 },
+          { wch: 26 },
           { wch: 30 },
           { wch: 22 },
           { wch: 22 },
         ]
       : [
-          { wch: 24 },
-          { wch: 32 },
+          { wch: 18 },
           { wch: 28 },
-          { wch: 20 },
-          { wch: 14 },
+          { wch: 32 },
+          { wch: 26 },
+          { wch: 18 },
           { wch: 30 },
           { wch: 22 },
           { wch: 22 },
@@ -657,8 +672,12 @@ function registerIpc(): void {
         const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
         fs.writeFileSync(outPath, buf);
         return { success: true, filePath: outPath };
-      } catch {
-        return { success: false, error: "Excel dosyası kaydedilemedi." };
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : String(err);
+        return {
+          success: false,
+          error: `Excel dosyası kaydedilemedi. ${detail}`,
+        };
       }
     }
   );
