@@ -17,9 +17,19 @@ const LEGACY_USER_DATA_FOLDER = "woontegra-sifre-kasasi";
 app.setPath("userData", path.join(app.getPath("appData"), LEGACY_USER_DATA_FOLDER));
 const VAULT_FILENAME = "woontegra-password-vault.enc";
 const SETTINGS_FILENAME = "woontegra-password-vault-settings.json";
+/** Uygulama sürümü değişince ilk açılışta yedek tetiklemek için (vault değil). */
+const LAST_LAUNCHED_APP_VERSION_FILE = "woontegra-last-launched-app-version.txt";
 const ICON_NAME = "icon.ico";
 
+/** Şifreleme biçimi değişirken geriye dönük uyumluluk için dikkatli yükseltin; mevcut sürümü kırmayın. */
 const VAULT_VERSION = 1 as const;
+/**
+ * Gelecekte vault dosya biçimi değişirse sıra:
+ * 1) Mevcut dosyayı backupVaultFileAutoIfExists() ile yedekle.
+ * 2) Diskteki ham içeriği oku, migration'ı bellekte uygula.
+ * 3) Yeni biçim başarıyla yazılmadan eski dosyayı silme veya boş içerikle üzerine yazma.
+ * 4) Migration başarısızsa kullanıcıya hata göster; orijinal dosya ve yedekler yerinde kalsın.
+ */
 const KDF_NAME = "scrypt" as const;
 const KEY_LEN = 32;
 const SALT_LEN = 32;
@@ -253,6 +263,43 @@ function pruneAutoBackups(): void {
     } catch {
       /* ignore */
     }
+  }
+}
+
+function lastLaunchedAppVersionPath(): string {
+  return path.join(app.getPath("userData"), LAST_LAUNCHED_APP_VERSION_FILE);
+}
+
+/**
+ * package.json sürümü değiştiğinde ilk açılışta vault varsa yedek alır; aynı sürümde tekrarlanmaz.
+ * Yedek başarısızsa sürüm dosyası güncellenmez (bir sonraki açılışta yeniden dener).
+ */
+function maybeAutoBackupOnAppVersionChange(): void {
+  const current = app.getVersion();
+  let previous = "";
+  try {
+    const p = lastLaunchedAppVersionPath();
+    if (fs.existsSync(p)) {
+      previous = fs.readFileSync(p, "utf8").trim();
+    }
+  } catch {
+    /* ignore */
+  }
+  if (previous === current) return;
+
+  if (vaultExists()) {
+    try {
+      backupVaultFileAutoIfExists();
+    } catch {
+      return;
+    }
+  }
+
+  try {
+    fs.mkdirSync(app.getPath("userData"), { recursive: true });
+    fs.writeFileSync(lastLaunchedAppVersionPath(), current, "utf8");
+  } catch {
+    /* ignore */
   }
 }
 
@@ -728,6 +775,7 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  maybeAutoBackupOnAppVersionChange();
   registerIpc();
   createWindow();
   app.on("activate", () => {

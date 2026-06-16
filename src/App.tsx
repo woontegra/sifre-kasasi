@@ -26,6 +26,59 @@ function newId(): string {
   return crypto.randomUUID();
 }
 
+function randomPassword(length = 18): string {
+  const chars =
+    "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*-_?";
+  const buf = new Uint32Array(length);
+  crypto.getRandomValues(buf);
+  let s = "";
+  for (let i = 0; i < length; i++) s += chars[buf[i]! % chars.length];
+  return s;
+}
+
+type EntryFormDraft = {
+  title: string;
+  url: string;
+  username: string;
+  password: string;
+  category: string;
+  note: string;
+};
+
+function entryToFormDraft(e: Entry): EntryFormDraft {
+  return {
+    title: e.title,
+    url: e.url,
+    username: e.username,
+    password: e.password,
+    category: e.category,
+    note: e.note,
+  };
+}
+
+/** Listede başlık boşsa URL / kullanıcıdan anlamlı satır üretir */
+function listRowPrimaryLabel(e: Entry): string {
+  const t = e.title.trim();
+  if (t) return t;
+  const url = e.url.trim();
+  if (url) {
+    try {
+      const u = new URL(url.includes("://") ? url : `https://${url}`);
+      return u.hostname || url;
+    } catch {
+      return url.length > 48 ? `${url.slice(0, 45)}…` : url;
+    }
+  }
+  const u = e.username.trim();
+  if (u) return u;
+  return "Kayıt";
+}
+
+function listRowCategoryLabel(e: Entry): string {
+  const c = (e.category || "").trim();
+  return c || "Kategorisiz";
+}
+
 function applyTheme(theme: "dark" | "light") {
   document.documentElement.dataset.theme = theme;
 }
@@ -60,6 +113,29 @@ export default function App() {
   const catMenuRef = useRef<HTMLDivElement | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const [newEntryOpen, setNewEntryOpen] = useState(false);
+  const [newEntryDraft, setNewEntryDraft] = useState({
+    title: "",
+    url: "",
+    username: "",
+    password: "",
+    category: "",
+    note: "",
+  });
+  const [newEntryPwVisible, setNewEntryPwVisible] = useState(false);
+  const [newEntryError, setNewEntryError] = useState<string | null>(null);
+  const [editEntryOpen, setEditEntryOpen] = useState(false);
+  const [editEntryId, setEditEntryId] = useState<string | null>(null);
+  const [editEntryDraft, setEditEntryDraft] = useState<EntryFormDraft>({
+    title: "",
+    url: "",
+    username: "",
+    password: "",
+    category: "",
+    note: "",
+  });
+  const [editEntryPwVisible, setEditEntryPwVisible] = useState(false);
+  const [editEntryError, setEditEntryError] = useState<string | null>(null);
   const lastActivity = useRef<number>(Date.now());
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
@@ -255,21 +331,100 @@ export default function App() {
     touch();
   };
 
-  const addEntry = () => {
-    const now = new Date().toISOString();
-    const e: Entry = {
-      id: newId(),
+  const openNewEntryModal = () => {
+    setExportMenuOpen(false);
+    setNewEntryDraft({
       title: "",
       url: "",
       username: "",
       password: "",
       category: sidebarCat === "__all__" ? "" : sidebarCat,
       note: "",
+    });
+    setNewEntryPwVisible(false);
+    setNewEntryError(null);
+    setNewEntryOpen(true);
+    touch();
+  };
+
+  const cancelNewEntry = () => {
+    setNewEntryOpen(false);
+    setNewEntryError(null);
+    touch();
+  };
+
+  const updateNewEntryDraft = (patch: Partial<EntryFormDraft>) => {
+    setNewEntryDraft((d) => ({ ...d, ...patch }));
+    setNewEntryError(null);
+  };
+
+  const saveNewEntry = () => {
+    const titleTrim = newEntryDraft.title.trim();
+    if (!titleTrim) {
+      setNewEntryError("Başlık zorunludur.");
+      return;
+    }
+    if (!vault || !master) return;
+    const now = new Date().toISOString();
+    const e: Entry = {
+      id: newId(),
+      title: titleTrim,
+      url: newEntryDraft.url.trim(),
+      username: newEntryDraft.username,
+      password: newEntryDraft.password,
+      category: newEntryDraft.category.trim(),
+      note: newEntryDraft.note,
       createdAt: now,
       updatedAt: now,
     };
     updateVault((v) => ({ ...v, entries: [e, ...v.entries] }));
     setSelectedId(e.id);
+    setNewEntryOpen(false);
+    setNewEntryError(null);
+    touch();
+  };
+
+  const openEditEntryModal = () => {
+    if (!selected) return;
+    setEditEntryId(selected.id);
+    setEditEntryDraft(entryToFormDraft(selected));
+    setEditEntryPwVisible(false);
+    setEditEntryError(null);
+    setEditEntryOpen(true);
+    touch();
+  };
+
+  const cancelEditEntry = () => {
+    setEditEntryOpen(false);
+    setEditEntryId(null);
+    setEditEntryError(null);
+    touch();
+  };
+
+  const updateEditEntryDraft = (patch: Partial<EntryFormDraft>) => {
+    setEditEntryDraft((d) => ({ ...d, ...patch }));
+    setEditEntryError(null);
+  };
+
+  const saveEditEntry = () => {
+    if (!editEntryId) return;
+    const titleTrim = editEntryDraft.title.trim();
+    if (!titleTrim) {
+      setEditEntryError("Başlık zorunludur.");
+      return;
+    }
+    patchEntry(editEntryId, {
+      title: titleTrim,
+      url: editEntryDraft.url.trim(),
+      username: editEntryDraft.username,
+      password: editEntryDraft.password,
+      category: editEntryDraft.category.trim(),
+      note: editEntryDraft.note,
+    });
+    setEditEntryOpen(false);
+    setEditEntryId(null);
+    setEditEntryError(null);
+    touch();
   };
 
   const patchEntry = (id: string, patch: Partial<Entry>) => {
@@ -287,6 +442,10 @@ export default function App() {
       entries: v.entries.filter((x) => x.id !== id),
     }));
     if (selectedId === id) setSelectedId(null);
+    if (editEntryId === id) {
+      setEditEntryOpen(false);
+      setEditEntryId(null);
+    }
   };
 
   const submitNewCategory = () => {
@@ -354,6 +513,9 @@ export default function App() {
     setSelectedId(null);
     setCatMenu(null);
     setExportMenuOpen(false);
+    setNewEntryOpen(false);
+    setEditEntryOpen(false);
+    setEditEntryId(null);
     setSidebarCat("__all__");
     setListSearch("");
     setPhase("login");
@@ -380,6 +542,21 @@ export default function App() {
           }
         }, sec * 1000);
       }
+    } catch {
+      showToast("Pano erişilemedi.");
+    }
+    touch();
+  };
+
+  const copyDetailField = async (text: string, okMsg: string) => {
+    const t = text.trim();
+    if (!t) {
+      showToast("Kopyalanacak metin yok.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(t);
+      showToast(okMsg);
     } catch {
       showToast("Pano erişilemedi.");
     }
@@ -461,6 +638,7 @@ export default function App() {
       return;
     }
     setSettings(r.data);
+    applyTheme(r.data.theme);
     setSettingsOpen(false);
     showToast("Ayarlar kaydedildi.");
   };
@@ -595,7 +773,7 @@ export default function App() {
             </div>
           </div>
           <div className="desktop-header-right">
-            <button type="button" className="btn-primary" onClick={addEntry} disabled={busy}>
+            <button type="button" className="btn-primary" onClick={openNewEntryModal} disabled={busy}>
               Yeni Kayıt
             </button>
             <div className="desktop-export-wrap" ref={exportMenuRef}>
@@ -770,7 +948,8 @@ export default function App() {
                           }
                           onClick={() => setSelectedId(e.id)}
                         >
-                          {e.title.trim() || "(Başlıksız)"}
+                          <span className="desktop-entry-row-title">{listRowPrimaryLabel(e)}</span>
+                          <span className="desktop-entry-row-cat">{listRowCategoryLabel(e)}</span>
                         </button>
                       </li>
                     ))}
@@ -780,12 +959,18 @@ export default function App() {
               <div className="desktop-col desktop-col--detail">
                 {selected ? (
                   <div className="desktop-detail-inner">
-                    <EntryEditor
+                    <EntryDetailPanel
                       entry={selected}
-                      categories={vault.categories}
-                      onChange={(patch) => patchEntry(selected.id, patch)}
-                      onDelete={() => removeEntry(selected.id)}
+                      onEdit={openEditEntryModal}
+                      onDelete={() => {
+                        if (!window.confirm("Bu kaydı silmek istiyor musunuz?")) return;
+                        removeEntry(selected.id);
+                      }}
                       onCopyPassword={() => void copyPassword(selected.password)}
+                      onCopyUrl={() => void copyDetailField(selected.url, "URL panoya kopyalandı.")}
+                      onCopyUsername={() =>
+                        void copyDetailField(selected.username, "Kullanıcı adı panoya kopyalandı.")
+                      }
                       onOpenUrl={async () => {
                         const u = selected.url.trim();
                         if (!u) return;
@@ -807,6 +992,38 @@ export default function App() {
           </div>
         </div>
 
+        {newEntryOpen && vault && (
+          <NewEntryModal
+            draft={newEntryDraft}
+            onDraftChange={updateNewEntryDraft}
+            categories={vault.categories}
+            passwordVisible={newEntryPwVisible}
+            onPasswordVisibleChange={setNewEntryPwVisible}
+            onGeneratePassword={() => {
+              updateNewEntryDraft({ password: randomPassword() });
+              touch();
+            }}
+            error={newEntryError}
+            onSave={saveNewEntry}
+            onCancel={cancelNewEntry}
+          />
+        )}
+        {editEntryOpen && vault && editEntryId && (
+          <EditEntryModal
+            draft={editEntryDraft}
+            onDraftChange={updateEditEntryDraft}
+            categories={vault.categories}
+            passwordVisible={editEntryPwVisible}
+            onPasswordVisibleChange={setEditEntryPwVisible}
+            onGeneratePassword={() => {
+              updateEditEntryDraft({ password: randomPassword() });
+              touch();
+            }}
+            error={editEntryError}
+            onSave={saveEditEntry}
+            onCancel={cancelEditEntry}
+          />
+        )}
         {settingsOpen && (
           <SettingsModal
             initial={settings}
@@ -980,79 +1197,373 @@ function IconLock() {
   );
 }
 
-function EntryEditor(props: {
+function EntryDetailPanel(props: {
   entry: Entry;
-  categories: VaultData["categories"];
-  onChange: (p: Partial<Entry>) => void;
+  onEdit: () => void;
   onDelete: () => void;
   onCopyPassword: () => void;
-  onOpenUrl: () => void;
+  onCopyUrl: () => void;
+  onCopyUsername: () => void;
+  onOpenUrl: () => void | Promise<void>;
 }) {
-  const { entry } = props;
-  const catNames = props.categories.map((c) => c.name);
+  const [pwVisible, setPwVisible] = useState(false);
+  useEffect(() => {
+    setPwVisible(false);
+  }, [props.entry.id]);
+
+  const displayTitle = props.entry.title.trim() || listRowPrimaryLabel(props.entry);
+  const displayCat = listRowCategoryLabel(props.entry);
+  const noteText = props.entry.note.trim() ? props.entry.note : "—";
+  const pw = props.entry.password;
+  const pwDisplay =
+    pwVisible || !pw ? pw || "—" : "•".repeat(Math.min(pw.length, 32));
+
   return (
-    <div className="desktop-editor">
-      <div className="desktop-editor-actions">
-        <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onOpenUrl}>
-          Siteyi Aç
-        </button>
-        <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onCopyPassword}>
-          Şifreyi Kopyala
-        </button>
-        <button type="button" className="btn-danger btn-toolbar--sm" onClick={props.onDelete}>
-          Sil
-        </button>
+    <div className="entry-detail">
+      <header className="entry-detail-head">
+        <div className="entry-detail-head-text">
+          <h2 className="entry-detail-title">{displayTitle}</h2>
+          <p className="entry-detail-category">{displayCat}</p>
+        </div>
+        <div className="entry-detail-actions">
+          <button type="button" className="btn-toolbar" onClick={props.onEdit}>
+            Düzenle
+          </button>
+          <button type="button" className="btn-danger btn-toolbar--sm" onClick={props.onDelete}>
+            Sil
+          </button>
+        </div>
+      </header>
+
+      <div className="entry-detail-card">
+        <div className="entry-detail-card-top">
+          <span className="entry-detail-card-label">URL</span>
+          <div className="entry-detail-card-actions">
+            <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onCopyUrl}>
+              Kopyala
+            </button>
+            <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={() => void props.onOpenUrl()}>
+              Siteyi Aç
+            </button>
+          </div>
+        </div>
+        <p className="entry-detail-card-value entry-detail-card-value--break">
+          {props.entry.url.trim() || "—"}
+        </p>
       </div>
+
+      <div className="entry-detail-card">
+        <div className="entry-detail-card-top">
+          <span className="entry-detail-card-label">KULLANICI ADI</span>
+          <div className="entry-detail-card-actions">
+            <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onCopyUsername}>
+              Kopyala
+            </button>
+          </div>
+        </div>
+        <p className="entry-detail-card-value entry-detail-card-value--break">
+          {props.entry.username.trim() || "—"}
+        </p>
+      </div>
+
+      <div className="entry-detail-card">
+        <div className="entry-detail-card-top">
+          <span className="entry-detail-card-label">ŞİFRE</span>
+          <div className="entry-detail-card-actions">
+            <button
+              type="button"
+              className="btn-toolbar btn-toolbar--sm"
+              onClick={() => setPwVisible((v) => !v)}
+            >
+              {pwVisible ? "Gizle" : "Göster"}
+            </button>
+            <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onCopyPassword}>
+              Kopyala
+            </button>
+          </div>
+        </div>
+        <p className={`entry-detail-card-value${pwVisible ? "" : " entry-detail-card-value--mono"}`}>
+          {pwDisplay}
+        </p>
+      </div>
+
+      <div className="entry-detail-card">
+        <div className="entry-detail-card-top">
+          <span className="entry-detail-card-label">NOT</span>
+        </div>
+        <p className="entry-detail-card-value entry-detail-card-value--pre">{noteText}</p>
+      </div>
+    </div>
+  );
+}
+
+function EntryFormFields(props: {
+  idPrefix: string;
+  draft: EntryFormDraft;
+  onDraftChange: (patch: Partial<EntryFormDraft>) => void;
+  categories: VaultData["categories"];
+  passwordVisible: boolean;
+  onPasswordVisibleChange: (v: boolean) => void;
+  onGeneratePassword: () => void;
+  error: string | null;
+  autoFocusTitle?: boolean;
+}) {
+  const catNames = props.categories.map((c) => c.name);
+  const [catDropdownOpen, setCatDropdownOpen] = useState(false);
+  const catWrapRef = useRef<HTMLDivElement | null>(null);
+  const catLabelId = `${props.idPrefix}-entry-cat-label`;
+
+  useEffect(() => {
+    if (!catDropdownOpen) return;
+    const onDocMouseDown = (e: MouseEvent) => {
+      const el = catWrapRef.current;
+      if (el && !el.contains(e.target as Node)) setCatDropdownOpen(false);
+    };
+    document.addEventListener("mousedown", onDocMouseDown);
+    return () => document.removeEventListener("mousedown", onDocMouseDown);
+  }, [catDropdownOpen]);
+
+  return (
+    <div className="modal-body">
+      {props.error ? <p className="new-entry-modal__error">{props.error}</p> : null}
       <label>
         Başlık
         <input
-          value={entry.title}
-          onChange={(e) => props.onChange({ title: e.target.value })}
+          value={props.draft.title}
+          onChange={(e) => props.onDraftChange({ title: e.target.value })}
+          autoComplete="off"
+          autoFocus={props.autoFocusTitle ?? false}
         />
       </label>
       <label>
-        URL
+        Giriş URL&apos;si
         <input
-          value={entry.url}
-          onChange={(e) => props.onChange({ url: e.target.value })}
+          value={props.draft.url}
+          onChange={(e) => props.onDraftChange({ url: e.target.value })}
+          placeholder="https://"
+          autoComplete="off"
         />
       </label>
       <label>
         Kullanıcı Adı / E-posta
         <input
-          value={entry.username}
-          onChange={(e) => props.onChange({ username: e.target.value })}
+          value={props.draft.username}
+          onChange={(e) => props.onDraftChange({ username: e.target.value })}
+          autoComplete="off"
         />
       </label>
       <label>
         Şifre
-        <input
-          type="password"
-          value={entry.password}
-          onChange={(e) => props.onChange({ password: e.target.value })}
-        />
+        <div className="new-entry-modal__pw-row">
+          <input
+            type={props.passwordVisible ? "text" : "password"}
+            value={props.draft.password}
+            onChange={(e) => props.onDraftChange({ password: e.target.value })}
+            autoComplete="new-password"
+          />
+          <div className="new-entry-modal__pw-actions">
+            <button type="button" className="btn-toolbar btn-toolbar--sm" onClick={props.onGeneratePassword}>
+              Üret
+            </button>
+            <button
+              type="button"
+              className="btn-toolbar btn-toolbar--sm"
+              onClick={() => props.onPasswordVisibleChange(!props.passwordVisible)}
+            >
+              {props.passwordVisible ? "Gizle" : "Göster"}
+            </button>
+          </div>
+        </div>
       </label>
-      <label>
-        Kategori
-        <input
-          list="catlist"
-          value={entry.category}
-          onChange={(e) => props.onChange({ category: e.target.value })}
-        />
-        <datalist id="catlist">
-          {catNames.map((n) => (
-            <option key={n} value={n} />
-          ))}
-        </datalist>
-      </label>
+      <div className="new-entry-cat-field">
+        <span className="new-entry-cat-label-text" id={catLabelId}>
+          Kategori
+        </span>
+        <div
+          className={`new-entry-cat-wrap${catDropdownOpen ? " new-entry-cat-wrap--open" : ""}`}
+          ref={catWrapRef}
+        >
+          <button
+            type="button"
+            className="new-entry-cat-trigger"
+            aria-expanded={catDropdownOpen}
+            aria-haspopup="listbox"
+            aria-labelledby={catLabelId}
+            onClick={() => setCatDropdownOpen((o) => !o)}
+          >
+            <span className="new-entry-cat-trigger-text">
+              {props.draft.category.trim() ? props.draft.category : "Kategori seçin…"}
+            </span>
+            <span className="new-entry-cat-trigger-caret" aria-hidden="true">
+              ▾
+            </span>
+          </button>
+          {catDropdownOpen ? (
+            <ul className="new-entry-cat-dropdown" role="listbox">
+              <li role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  className={
+                    !props.draft.category.trim() ? "new-entry-cat-option is-active" : "new-entry-cat-option"
+                  }
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    props.onDraftChange({ category: "" });
+                    setCatDropdownOpen(false);
+                  }}
+                >
+                  (Boş)
+                </button>
+              </li>
+              {catNames.map((n) => (
+                <li key={n} role="presentation">
+                  <button
+                    type="button"
+                    role="option"
+                    className={
+                      props.draft.category.trim() === n ? "new-entry-cat-option is-active" : "new-entry-cat-option"
+                    }
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      props.onDraftChange({ category: n });
+                      setCatDropdownOpen(false);
+                    }}
+                  >
+                    {n}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
       <label>
         Not
         <textarea
           rows={4}
-          value={entry.note}
-          onChange={(e) => props.onChange({ note: e.target.value })}
+          value={props.draft.note}
+          onChange={(e) => props.onDraftChange({ note: e.target.value })}
         />
       </label>
+    </div>
+  );
+}
+
+function NewEntryModal(props: {
+  draft: EntryFormDraft;
+  onDraftChange: (patch: Partial<EntryFormDraft>) => void;
+  categories: VaultData["categories"];
+  passwordVisible: boolean;
+  onPasswordVisibleChange: (v: boolean) => void;
+  onGeneratePassword: () => void;
+  error: string | null;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") props.onCancel();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [props.onCancel]);
+
+  return (
+    <div
+      className="modal-overlay modal-overlay--desktop new-entry-modal-overlay"
+      role="presentation"
+      onClick={props.onCancel}
+    >
+      <div
+        className="modal modal--desktop wide new-entry-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-entry-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="modal-head">
+          <h2 id="new-entry-title">Yeni Kayıt</h2>
+        </header>
+        <EntryFormFields
+          idPrefix="new"
+          draft={props.draft}
+          onDraftChange={props.onDraftChange}
+          categories={props.categories}
+          passwordVisible={props.passwordVisible}
+          onPasswordVisibleChange={props.onPasswordVisibleChange}
+          onGeneratePassword={props.onGeneratePassword}
+          error={props.error}
+          autoFocusTitle
+        />
+        <div className="new-entry-modal__footer">
+          <button type="button" className="btn-primary" onClick={props.onSave}>
+            Kaydet
+          </button>
+          <button type="button" className="btn-toolbar" onClick={props.onCancel}>
+            İptal
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditEntryModal(props: {
+  draft: EntryFormDraft;
+  onDraftChange: (patch: Partial<EntryFormDraft>) => void;
+  categories: VaultData["categories"];
+  passwordVisible: boolean;
+  onPasswordVisibleChange: (v: boolean) => void;
+  onGeneratePassword: () => void;
+  error: string | null;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") props.onCancel();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [props.onCancel]);
+
+  return (
+    <div
+      className="modal-overlay modal-overlay--desktop new-entry-modal-overlay"
+      role="presentation"
+      onClick={props.onCancel}
+    >
+      <div
+        className="modal modal--desktop wide new-entry-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="edit-entry-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="modal-head">
+          <h2 id="edit-entry-title">Kaydı Düzenle</h2>
+        </header>
+        <EntryFormFields
+          idPrefix="edit"
+          draft={props.draft}
+          onDraftChange={props.onDraftChange}
+          categories={props.categories}
+          passwordVisible={props.passwordVisible}
+          onPasswordVisibleChange={props.onPasswordVisibleChange}
+          onGeneratePassword={props.onGeneratePassword}
+          error={props.error}
+          autoFocusTitle={false}
+        />
+        <div className="new-entry-modal__footer">
+          <button type="button" className="btn-primary" onClick={props.onSave}>
+            Kaydet
+          </button>
+          <button type="button" className="btn-toolbar" onClick={props.onCancel}>
+            İptal
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
